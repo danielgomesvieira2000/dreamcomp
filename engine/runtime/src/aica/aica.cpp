@@ -13,9 +13,15 @@ Aica::Aica(sched::Scheduler& sched, holly::Intc& holly, mem::DcMemory& memory)
     reset();
     event_ = sched_.add("aica.sample", [this](std::uint64_t, std::uint64_t) {
         sample_tick();
-        sched_.request(event_, kSh4CyclesPerSample);
+        schedule_sample();
     });
-    sched_.request(event_, kSh4CyclesPerSample);
+    schedule_sample();
+}
+
+void Aica::schedule_sample() {
+    const auto duration = sched::kSh4Clock + sample_remainder_;
+    sample_remainder_ = static_cast<unsigned>(duration % kSampleRate);
+    sched_.request(event_, duration / kSampleRate);
 }
 
 void Aica::reset() {

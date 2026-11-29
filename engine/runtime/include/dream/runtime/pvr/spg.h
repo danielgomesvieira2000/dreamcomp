@@ -29,8 +29,8 @@ public:
 
     std::uint32_t scanline() const noexcept { return scanline_; }
     std::uint32_t lines() const noexcept { return ((spg_load >> 16) & 0x3FFu) + 1; }
-    std::uint64_t line_cycles() const noexcept { return line_cycles_; }
-    std::uint64_t frame_cycles() const noexcept { return line_cycles_ * lines(); }
+    std::uint64_t line_cycles() const noexcept { return line_numerator_ / kLineDenominator; }
+    std::uint64_t frame_cycles() const noexcept { return line_numerator_ * lines() / kLineDenominator; }
     std::uint64_t frames() const noexcept { return frames_; }
 
     // Raised on the VBlank-out line after the interrupt: the Maple bus starts its
@@ -43,13 +43,16 @@ public:
 
 private:
     void recalc();
+    void schedule_line();
     void on_line();
 
     sched::Scheduler& sched_;
     holly::Intc& holly_;
     int event_ = -1;
     bool vclk_full_ = false;
-    std::uint64_t line_cycles_ = 0;
+    // A common denominator represents both pixel clocks and interlaced half-lines.
+    static constexpr std::uint64_t kLineDenominator = 2 * kPixelClock;
+    std::uint64_t line_numerator_ = 0, line_remainder_ = 0;
     std::uint32_t scanline_ = 0;
     bool vsync_ = false, fieldnum_ = false;
     std::uint64_t frames_ = 0;
