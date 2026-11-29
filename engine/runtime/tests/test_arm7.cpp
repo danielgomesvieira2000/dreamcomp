@@ -214,3 +214,19 @@ TEST_CASE("aica: comparing against an unrotated immediate sets the flags") {
     r.sys.sched.advance(8 * dream::aica::Aica::kSh4CyclesPerSample + 1);
     CHECK(r.aica.arm.reg(1) == 1u);
 }
+
+TEST_CASE("aica: sample clock carries fractional CPU cycles independently of scheduler slicing") {
+    Rig r;
+    std::uint64_t samples = 0;
+    r.aica.on_sample = [&](std::int16_t, std::int16_t) {
+        ++samples;
+        REQUIRE(r.sys.sched.now() == samples * dream::sched::kSh4Clock / 44100);
+    };
+    // Stop between ticks, then resume in a larger scheduler slice.
+    r.sys.sched.advance(1234567);
+    CHECK(samples == 272);
+    r.sys.sched.advance_to(dream::sched::kSh4Clock - 1);
+    CHECK(samples == 44099);
+    r.sys.sched.advance(1);
+    CHECK(samples == 44100);
+}

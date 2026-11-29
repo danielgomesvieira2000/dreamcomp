@@ -18,6 +18,7 @@ void Spg::reset() {
     scanline_ = 0;
     vsync_ = fieldnum_ = false;
     frames_ = 0;
+    line_numerator_ = 0;
     recalc();
 }
 
@@ -27,17 +28,24 @@ void Spg::set_vclk_div(bool full) {
 }
 
 void Spg::recalc() {
-    const std::uint64_t pixel_clock = vclk_full_ ? kPixelClock : kPixelClock / 2;
-    const std::uint64_t hcount = (spg_load & 0x3FFu) + 1;  // SPG_LOAD: hcount 9:0, vcount 25:16
-    line_cycles_ = sched::kSh4Clock * hcount / pixel_clock;
-    if (spg_control & 0x10u)  // interlace
-        line_cycles_ /= 2;
-    if (line_cycles_ == 0)
-        line_cycles_ = 1;
-    sched_.request(event_, line_cycles_);
+    const std::uint64_t pixels = (spg_load & 0x3FFu) + 1;
+    const auto numerator = sched::kSh4Clock * pixels * (vclk_full_ ? 1u : 2u) *
+                           ((spg_control & 0x10u) ? 1u : 2u);
+    if (numerator == line_numerator_)
+        return;  // unrelated register writes must not restart the current scanline
+    line_numerator_ = numerator;
+    line_remainder_ = 0;
+    schedule_line();
+}
+
+void Spg::schedule_line() {
+    const auto duration = line_numerator_ + line_remainder_;
+    line_remainder_ = duration % kLineDenominator;
+    sched_.request(event_, duration / kLineDenominator);
 }
 
 void Spg::on_line() {
+    schedule_line();  // a mode change in the VBlank callback may replace this deadline
     scanline_ = (scanline_ + 1) % lines();
     const std::uint32_t vblank_in = spg_vblank_int & 0x3FFu;
     const std::uint32_t vblank_out = (spg_vblank_int >> 16) & 0x3FFu;
@@ -69,7 +77,6 @@ void Spg::on_line() {
         fieldnum_ = (spg_control & 0x10u) ? !fieldnum_ : false;
         ++frames_;
     }
-    sched_.request(event_, line_cycles_);
 }
 
 std::uint32_t Spg::read(std::uint32_t addr, unsigned) {

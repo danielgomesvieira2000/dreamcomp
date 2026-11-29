@@ -129,7 +129,7 @@ TEST_CASE("spg: NTSC defaults give a 59.8 Hz frame with VBlank-in on the program
     CHECK(sys.spg.line_cycles() == 12711u);
     CHECK(sys.spg.lines() == 263u);
     const std::uint64_t frame = sys.spg.frame_cycles();
-    CHECK(frame == 12711u * 263u);
+    CHECK(frame == sched::kSh4Clock * 858 * 263 / 13'500'000);
     CHECK(200'000'000.0 / static_cast<double>(frame) > 59.7);
     CHECK(200'000'000.0 / static_cast<double>(frame) < 59.9);
     // VBlank-in is line 0x104 = 260; nothing before it.
@@ -198,7 +198,7 @@ TEST_CASE("system: interrupt delivery runs the VBR+0x600 handler as a nested cal
     CHECK(g_intevt_seen.empty());
     CHECK(c.next_event == sys.spg.line_cycles());
     // Run guest time past the VBlank-in line, then poll.
-    c.cycles = sys.spg.line_cycles() * 261;
+    c.cycles = sched::kSh4Clock * 858 * 261 / 13'500'000;
     sh4::deliver_irq(c, sys.memory);
     REQUIRE(g_intevt_seen.size() == 1);
     CHECK(g_intevt_seen[0] == 0x320u);
@@ -259,4 +259,35 @@ TEST_CASE("system: TRAPA enters the general exception vector with TRA and EXPEVT
 #endif
     CHECK(sys.untranslated.total() == 1);
     sh4::set_hooks(nullptr);
+}
+
+TEST_CASE("spg: scanlines carry fractional CPU cycles across frames") {
+    sched::Scheduler clock;
+    sh4::Intc cpu;
+    holly::Intc holly(cpu);
+    pvr::Spg spg(clock, holly);
+    spg.set_vclk_div(true);
+    spg.write(pvr::Spg::kPvrBase + 0xd8, (524u << 16) | 857u, 4);
+
+    const auto check_lines = [&](std::uint64_t first, unsigned count, unsigned pixel_clock) {
+        for (unsigned n = 1; n <= count; ++n) {
+            const auto deadline = first + sched::kSh4Clock * 858 * n / pixel_clock;
+            REQUIRE(clock.next_deadline() == deadline);
+            clock.advance_to(deadline);
+        }
+    };
+    // Rewriting an unchanged clock configuration mid-line must preserve the pending deadline.
+    clock.advance(100);
+    spg.set_vclk_div(true);
+    check_lines(0, 60 * 525, 27'000'000);
+    CHECK(spg.frames() == 60);
+    CHECK(clock.now() == 200'200'000);
+
+    // Changing the pixel clock starts a new period. Interlace halves the period.
+    spg.set_vclk_div(false);
+    check_lines(clock.now(), 17, 13'500'000);
+    spg.write(pvr::Spg::kPvrBase + 0xd0, 0x10, 4);
+    check_lines(clock.now(), 19, 27'000'000);
+    spg.set_vclk_div(true);
+    check_lines(clock.now(), 525, 54'000'000);
 }

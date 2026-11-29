@@ -22,7 +22,8 @@ namespace dream::aica {
 class Aica final : public mem::MmioHandler, public ArmBus {
 public:
     static constexpr std::uint32_t kRegBase = 0x00700000u, kRegEnd = 0x00708000u;
-    static constexpr std::uint64_t kSh4CyclesPerSample = 200'000'000 / 44100;  // 4535
+    static constexpr unsigned kSampleRate = 44100;
+    static constexpr std::uint64_t kSh4CyclesPerSample = sched::kSh4Clock / kSampleRate;  // floor
     // Register offsets (16-bit registers on 32-bit slots)
     static constexpr std::uint32_t kTimerA = 0x2890, kTimerB = 0x2894, kTimerC = 0x2898,
                                    kScieb = 0x289C, kScipd = 0x28A0, kScire = 0x28A4,
@@ -83,6 +84,8 @@ private:
     holly::Intc& holly_;
     mem::DcMemory& memory_;
     std::array<int, 3> timer_step_{1, 1, 1}, timer_left_{1, 1, 1};
+    void schedule_sample();
+    unsigned sample_remainder_ = 0;
     int event_ = -1;
 };
 
